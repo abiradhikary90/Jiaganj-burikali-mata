@@ -1,0 +1,13 @@
+{
+  "projectId": "71872601",
+  "functions": {
+    "create-admin": {
+      "hasChanged": false,
+      "hash": "7e4c043f877c948a9dcce07ce88b64813640e73fffef37af470904374d5f5693"
+    },
+    "social-sync": {
+      "hasChanged": false,
+      "hash": "5da35cc09884399372a5b35bbe33c29086a97ecabae4d2194d86f70fd948e9b5"
+    }
+  }
+}

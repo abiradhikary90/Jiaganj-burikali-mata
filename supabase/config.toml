@@ -1,0 +1,5 @@
+[functions.create-admin]
+verify_jwt = true
+
+[functions.social-sync]
+verify_jwt = true
