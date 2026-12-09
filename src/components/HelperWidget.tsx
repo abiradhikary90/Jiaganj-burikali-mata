@@ -1,18 +1,20 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Bot, ChevronDown, ImagePlus, MessageCircle, Send, X, XCircle, Phone, Mail } from 'lucide-react';
+import { Bot, ChevronDown, MessageCircle, Send, X, Phone, Mail } from 'lucide-react';
 import { supabase } from '@/lib/supabase';
 import { useSiteData } from '@/hooks/useSiteData';
 
 type Faq = { question: string; answer: string };
-type Message = { from: 'helper' | 'visitor'; text: string; image?: string; fallback?: boolean };
+type Message = { from: 'helper' | 'visitor'; text: string; fallback?: boolean };
 type ChatSettings = {
   enabled: boolean;
   bot_name: string;
   welcome_message: string;
   accent_color: string;
-  allow_images: boolean;
   contact_email: string;
   contact_phone: string;
+  logo: string | null;
+  logo_shape: 'circle' | 'rounded' | 'square';
+  logo_size: number;
 };
 
 const QUICK_SUGGESTIONS = [
@@ -22,28 +24,6 @@ const QUICK_SUGGESTIONS = [
   'Contact the committee',
   'মন্দির কোথায় অবস্থিত?',
 ];
-
-async function shrinkImage(file: File, max = 1024, quality = 0.8): Promise<string> {
-  if (!file.type.startsWith('image/')) throw new Error('not an image');
-  const dataUrl = await new Promise<string>((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onload = () => resolve(String(reader.result));
-    reader.onerror = () => reject(new Error('read failed'));
-    reader.readAsDataURL(file);
-  });
-  const img = document.createElement('img');
-  await new Promise<void>((resolve, reject) => {
-    img.onload = () => resolve();
-    img.onerror = () => reject(new Error('decode failed'));
-    img.src = dataUrl;
-  });
-  const scale = Math.min(1, max / Math.max(img.width, img.height));
-  const canvas = document.createElement('canvas');
-  canvas.width = Math.max(1, Math.round(img.width * scale));
-  canvas.height = Math.max(1, Math.round(img.height * scale));
-  canvas.getContext('2d')?.drawImage(img, 0, 0, canvas.width, canvas.height);
-  return canvas.toDataURL('image/jpeg', quality);
-}
 
 function sessionId(): string {
   let id = sessionStorage.getItem('bkchat_session');
@@ -58,35 +38,49 @@ export function HelperWidget() {
   const { config } = useSiteData();
   const [settings, setSettings] = useState<ChatSettings | null>(null);
   const [open, setOpen] = useState(false);
-  const [faqs, setFaqs] = useState<Faq[]>([]);
   const [messages, setMessages] = useState<Message[]>([]);
   const [input, setInput] = useState('');
-  const [pendingImage, setPendingImage] = useState<{ file: File; preview: string } | null>(null);
   const [typing, setTyping] = useState(false);
   const [sendError, setSendError] = useState('');
   const [suggestionsOpen, setSuggestionsOpen] = useState(true);
   const bottomRef = useRef<HTMLDivElement>(null);
-  const fileRef = useRef<HTMLInputElement>(null);
-  const cameraRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
-    supabase
-      .from('chatbot_settings')
-      .select('enabled, bot_name, welcome_message, accent_color, allow_images, contact_email, contact_phone')
-      .eq('id', 1)
-      .maybeSingle()
-      .then(({ data }) => {
-        if (data) setSettings(data as unknown as ChatSettings);
-      });
-    supabase
-      .from('faq_entries')
-      .select('question, answer')
-      .eq('active', true)
-      .order('created_at')
-      .then(({ data }) => {
-        if (data?.length) setFaqs(data as Faq[]);
-      });
+    const load = async () => {
+      const [{ data: s }, faqResult] = await Promise.all([
+        supabase
+          .from('chatbot_settings')
+          .select('enabled, bot_name, welcome_message, accent_color, contact_email, contact_phone, logo, logo_shape, logo_size')
+          .eq('id', 1)
+          .maybeSingle(),
+        supabase
+          .from('faq_entries')
+          .select('question, answer')
+          .eq('active', true)
+          .order('created_at'),
+      ]);
+      if (s) setSettings(s as unknown as ChatSettings);
+      if (faqResult.data?.length) setFaqs(faqResult.data as Faq[]);
+    };
+    void load();
+
+    // Live updates: settings (including logo) apply without a reload.
+    const channel = supabase
+      .channel('chatbot-settings-live')
+      .on(
+        'postgres_changes',
+        { event: '*', schema: 'public', table: 'chatbot_settings' },
+        () => void load(),
+      )
+      .subscribe();
+    return () => {
+      void supabase.removeChannel(channel);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  const setFaqs = (rows: Faq[]) => setFaqsState(rows);
+  const [faqs, setFaqsState] = useState<Faq[]>([]);
 
   const welcome = useMemo<Message>(() => ({
     from: 'helper',
@@ -100,33 +94,19 @@ export function HelperWidget() {
   }, [messages, typing, open]);
 
   const accent = settings?.accent_color || '#ea580c';
+  const logoSize = settings?.logo_size || 40;
+  const logoShape = settings?.logo_shape || 'circle';
+  const shapeClass = logoShape === 'circle' ? 'rounded-full' : logoShape === 'square' ? 'rounded-none' : 'rounded-xl';
 
-  const pickImage = (file: File | undefined) => {
-    if (!file) return;
-    void (async () => {
-      try {
-        const preview = await shrinkImage(file);
-        setPendingImage({ file, preview });
-        setSendError('');
-      } catch {
-        setSendError('That file could not be read as an image.');
-      }
-    })();
-  };
+  const botAvatar = settings?.logo
+    ? <img src={settings.logo} alt="" className={`h-full w-full object-cover ${shapeClass}`} style={{ height: logoSize, width: logoSize }} />
+    : <MessageCircle size={17} />;
 
   const ask = async (text: string) => {
     const trimmed = text.trim();
-    if ((!trimmed && !pendingImage) || typing) return;
-    let imagePreview: string | undefined;
-    let imageDataUrl: string | null = null;
-    if (pendingImage) {
-      imagePreview = pendingImage.preview;
-      imageDataUrl = pendingImage.preview;
-    }
-    const outgoing = trimmed || (pendingImage ? 'What is in this image?' : '');
-    setMessages((prev) => [...prev, { from: 'visitor', text: outgoing, image: imagePreview }]);
+    if (!trimmed || typing) return;
+    setMessages((prev) => [...prev, { from: 'visitor', text: trimmed }]);
     setInput('');
-    setPendingImage(null);
     setSuggestionsOpen(false);
     setTyping(true);
     setSendError('');
@@ -143,8 +123,7 @@ export function HelperWidget() {
         },
         body: JSON.stringify({
           action: 'ask',
-          question: outgoing,
-          image: imageDataUrl,
+          question: trimmed,
           history,
           sessionId: sessionId(),
         }),
@@ -171,7 +150,9 @@ export function HelperWidget() {
         className="fixed bottom-5 right-5 z-50 flex h-14 w-14 items-center justify-center rounded-full text-white shadow-xl transition hover:scale-105 active:scale-95"
         style={{ backgroundColor: accent }}
       >
-        {open ? <X size={22} /> : <Bot size={25} />}
+        {open ? <X size={22} /> : settings?.logo
+          ? <img src={settings.logo} alt="" className={`object-cover ${shapeClass}`} style={{ height: logoSize, width: logoSize }} />
+          : <Bot size={25} />}
         {!open && (
           <span className="absolute -right-0.5 -top-0.5 h-3.5 w-3.5 rounded-full border-2 border-white bg-emerald-400" />
         )}
@@ -181,8 +162,8 @@ export function HelperWidget() {
         <section className="fixed bottom-24 right-5 z-50 flex w-[min(380px,calc(100vw-24px))] flex-col overflow-hidden rounded-3xl border border-orange-100 bg-white shadow-2xl shadow-orange-900/15">
           <header className="flex items-center justify-between px-4 py-3 text-white" style={{ backgroundColor: accent }}>
             <div className="flex items-center gap-3">
-              <div className="rounded-xl bg-white/20 p-2">
-                <MessageCircle size={17} />
+              <div className="flex items-center justify-center bg-white/20 p-1.5" style={{ height: logoSize + 8, width: logoSize + 8, borderRadius: logoShape === 'circle' ? '9999px' : logoShape === 'square' ? '0' : '0.75rem' }}>
+                {botAvatar}
               </div>
               <div>
                 <b className="block text-sm">{settings?.bot_name || 'HELPER'}</b>
@@ -202,9 +183,6 @@ export function HelperWidget() {
                   msg.from === 'helper' ? 'self-start bg-orange-50 text-stone-700' : 'self-end bg-stone-900 text-white'
                 }`}
               >
-                {msg.image && (
-                  <img src={msg.image} alt="Uploaded by visitor" className="mb-2 max-h-40 w-full rounded-xl object-cover" />
-                )}
                 {msg.text}
                 {msg.from === 'helper' && msg.fallback && (settings?.contact_email || settings?.contact_phone || config.email) && (
                   <div className="mt-2.5 flex flex-wrap gap-2">
@@ -266,21 +244,6 @@ export function HelperWidget() {
             )}
           </div>
 
-          {pendingImage && (
-            <div className="mx-3 mb-1 flex items-center gap-2 rounded-xl bg-stone-50 p-2">
-              <img src={pendingImage.preview} alt="Pending upload" className="h-12 w-12 rounded-lg object-cover" />
-              <span className="min-w-0 flex-1 truncate text-xs text-stone-500">Image ready to send</span>
-              <button
-                type="button"
-                onClick={() => setPendingImage(null)}
-                className="rounded-lg p-1.5 text-red-500 hover:bg-red-50"
-                aria-label="Remove image"
-              >
-                <XCircle size={18} />
-              </button>
-            </div>
-          )}
-
           <form
             onSubmit={(e) => {
               e.preventDefault();
@@ -288,43 +251,6 @@ export function HelperWidget() {
             }}
             className="flex items-center gap-2 border-t border-stone-100 p-3"
           >
-            {settings?.allow_images !== false && (
-              <>
-                <button
-                  type="button"
-                  onClick={() => fileRef.current?.click()}
-                  className="rounded-xl border border-stone-200 p-2.5 text-stone-500 hover:bg-stone-50"
-                  aria-label="Upload image"
-                  title="Upload an image"
-                >
-                  <ImagePlus size={16} />
-                </button>
-                <button
-                  type="button"
-                  onClick={() => cameraRef.current?.click()}
-                  className="hidden rounded-xl border border-stone-200 p-2.5 text-stone-500 hover:bg-stone-50"
-                  aria-label="Take a photo"
-                  title="Take a photo"
-                >
-                  <ImagePlus size={16} />
-                </button>
-                <input
-                  ref={fileRef}
-                  type="file"
-                  accept="image/*"
-                  className="hidden"
-                  onChange={(e) => { pickImage(e.target.files?.[0]); e.target.value = ''; }}
-                />
-                <input
-                  ref={cameraRef}
-                  type="file"
-                  accept="image/*"
-                  capture="environment"
-                  className="hidden"
-                  onChange={(e) => { pickImage(e.target.files?.[0]); e.target.value = ''; }}
-                />
-              </>
-            )}
             <input
               value={input}
               onChange={(e) => setInput(e.target.value)}

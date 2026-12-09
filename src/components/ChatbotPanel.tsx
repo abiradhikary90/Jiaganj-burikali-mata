@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useState } from 'react';
 import {
-  Bot, Edit3, EyeOff, Eye, LoaderCircle, MessageSquare, Plus, Save, Trash2, History, Loader,
+  Bot, Edit3, EyeOff, Eye, LoaderCircle, MessageSquare, Plus, Save, Trash2, History, ImagePlus,
 } from 'lucide-react';
 import { supabase } from '@/lib/supabase';
+import { shrinkImage } from '@/lib/constants';
 
 type Knowledge = {
   id?: string;
@@ -31,6 +32,9 @@ type Settings = {
   accent_color: string;
   language: 'en' | 'bn' | 'hi' | 'auto';
   allow_images: boolean;
+  logo: string | null;
+  logo_shape: 'circle' | 'rounded' | 'square';
+  logo_size: number;
 };
 
 const FALLBACK_BN =
@@ -44,13 +48,14 @@ export function ChatbotPanel({ notify }: { notify: (text: string) => void }) {
   const [aiKey, setAiKey] = useState('');
   const [saving, setSaving] = useState(false);
   const [savingKey, setSavingKey] = useState(false);
+  const [logoBusy, setLogoBusy] = useState(false);
   const [tab, setTab] = useState<'settings' | 'knowledge' | 'history'>('settings');
 
   const load = useCallback(async () => {
     const [s, k, m] = await Promise.all([
       supabase
         .from('chatbot_settings')
-        .select('enabled, bot_name, welcome_message, fallback_message, contact_email, contact_phone, accent_color, language, allow_images')
+        .select('enabled, bot_name, welcome_message, fallback_message, contact_email, contact_phone, accent_color, language, allow_images, logo, logo_shape, logo_size')
         .eq('id', 1)
         .maybeSingle(),
       supabase.from('chatbot_knowledge').select('*').order('created_at', { ascending: false }),
@@ -144,6 +149,22 @@ export function ChatbotPanel({ notify }: { notify: (text: string) => void }) {
     notify(error ? 'Could not clear history' : 'History cleared');
   };
 
+  const handleLogoChange = async (file: File | undefined) => {
+    if (!file) return;
+    try {
+      const data = await shrinkImage(file, 256, 0.85);
+      update('logo', data);
+      notify('Logo ready — press "Save all settings" to publish it');
+    } catch {
+      notify('That file could not be read as an image');
+    }
+  };
+
+  const removeLogo = () => {
+    update('logo', null);
+    notify('Logo will be reset to the default icon after saving');
+  };
+
   return (
     <>
       <div className="flex flex-wrap items-end justify-between gap-4">
@@ -204,8 +225,44 @@ export function ChatbotPanel({ notify }: { notify: (text: string) => void }) {
               </div>
             </div>
 
-            <div className="rounded-3xl border border-stone-200 bg-white p-6">
-              <h2 className="text-lg font-bold">Colors & language</h2>
+          <div className="rounded-3xl border border-stone-200 bg-white p-6">
+            <h2 className="text-lg font-bold">Chatbot logo</h2>
+            <p className="mt-1 text-sm text-stone-500">Shown in the chat header and the launcher button. Saved with the settings below.</p>
+            <div className="mt-4 flex flex-wrap items-center gap-5">
+              <div className="flex h-20 w-20 items-center justify-center overflow-hidden bg-orange-100 text-orange-700" style={{ borderRadius: settings.logo_shape === 'circle' ? '9999px' : settings.logo_shape === 'square' ? '0.5rem' : '1rem' }}>
+                {settings.logo
+                  ? <img src={settings.logo} alt="Chatbot logo preview" className="h-full w-full object-cover" />
+                  : <Bot size={30} />}
+              </div>
+              <div className="flex flex-wrap gap-2">
+                <label className="flex cursor-pointer items-center gap-2 rounded-xl bg-orange-600 px-4 py-2.5 text-sm font-bold text-white hover:bg-orange-700">
+                  {logoBusy ? <LoaderCircle size={16} className="animate-spin" /> : <ImagePlus size={16} />}
+                  {logoBusy ? 'Processing…' : settings.logo ? 'Replace logo' : 'Upload logo'}
+                  <input type="file" accept="image/*" className="hidden" onChange={(e) => { setLogoBusy(true); void handleLogoChange(e.target.files?.[0]).finally(() => setLogoBusy(false)); e.target.value = ''; }} />
+                </label>
+                {settings.logo && (
+                  <button onClick={removeLogo} className="flex items-center gap-2 rounded-xl border border-red-200 px-4 py-2.5 text-sm font-bold text-red-600 hover:bg-red-50">
+                    <Trash2 size={16} /> Restore default
+                  </button>
+                )}
+              </div>
+            </div>
+            <div className="mt-4 grid gap-3 sm:grid-cols-2">
+              <label className="text-sm font-semibold">Shape
+                <select value={settings.logo_shape} onChange={(e) => update('logo_shape', e.target.value as Settings['logo_shape'])} className="mt-1 w-full rounded-xl border border-stone-200 px-4 py-3 font-normal outline-none focus:border-orange-500">
+                  <option value="circle">Circle</option>
+                  <option value="rounded">Rounded square</option>
+                  <option value="square">Square</option>
+                </select>
+              </label>
+              <label className="text-sm font-semibold">Size ({settings.logo_size}px)
+                <input type="range" min={24} max={64} step={4} value={settings.logo_size} onChange={(e) => update('logo_size', Number(e.target.value))} className="mt-3 w-full accent-orange-600" />
+              </label>
+            </div>
+          </div>
+
+          <div className="rounded-3xl border border-stone-200 bg-white p-6">
+            <h2 className="text-lg font-bold">Colors & language</h2>
               <div className="mt-4 grid gap-3">
                 <label className="text-sm font-semibold">Accent color
                   <div className="mt-1 flex gap-2">
