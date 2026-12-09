@@ -1,7 +1,10 @@
 import { useEffect, useState } from 'react';
-import { Facebook, Eye, EyeOff, LoaderCircle, LogIn, Shield, KeyRound } from 'lucide-react';
+import { Facebook, Eye, EyeOff, LoaderCircle, LogIn, Shield, KeyRound, ShieldAlert } from 'lucide-react';
 import { supabase } from '@/lib/supabase';
 import { useAuth } from '@/context/AuthContext';
+
+export const ACCESS_DENIED_MESSAGE =
+  'Access Denied. Your Google account is not authorized to access the Admin Panel. Please contact the website Owner.';
 
 function friendlyError(message: string): string {
   const lower = message.toLowerCase();
@@ -23,10 +26,70 @@ export default function LoginPage() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [info, setInfo] = useState('');
+  const [denied, setDenied] = useState(false);
   const [showPassword, setShowPassword] = useState(false);
   const [showConfirm, setShowConfirm] = useState(false);
   const [forgotMode, setForgotMode] = useState(false);
-  const [resetSent, setResetSent] = useState(false);
+
+  // After any sign-in, verify with the backend whether this account is
+  // authorized for the Admin Panel. Unauthorized accounts are signed out
+  // and shown the denial message — access is never decided in the browser.
+  useEffect(() => {
+    if (loading || !user) return;
+    void (async () => {
+      const { data: { session } } = await supabase.auth.getSession();
+      if (!session) return;
+      const resp = await fetch(`${import.meta.env.VITE_SUPABASE_URL}/functions/v1/admin-auth`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${session.access_token}`,
+          apikey: import.meta.env.VITE_SUPABASE_ANON_KEY,
+        },
+        body: JSON.stringify({ action: 'whoami' }),
+      });
+      const body = await resp.json().catch(() => null);
+      if (resp.ok && body?.authorized) {
+        window.location.replace('/admin');
+      } else {
+        await supabase.auth.signOut();
+        setDenied(true);
+      }
+    })();
+  }, [loading, user]);
+
+  const oauth = async (provider: 'google' | 'facebook') => {
+    setBusy(true); setError(''); setInfo(''); setDenied(false);
+    const { error: authError } = await supabase.auth.signInWithOAuth({
+      provider,
+      options: { redirectTo: `${window.location.origin}/login` },
+    });
+    if (authError) { setError(friendlyError(authError.message)); setBusy(false); }
+  };
+
+  const emailAuth = async (signup: boolean) => {
+    setBusy(true); setError(''); setInfo(''); setDenied(false);
+    if (signup && password !== confirmPassword) {
+      setError('Passwords do not match.');
+      setBusy(false);
+      return;
+    }
+    const result = signup
+      ? await supabase.auth.signUp({ email, password })
+      : await supabase.auth.signInWithPassword({ email, password });
+    if (result.error) {
+      setError(friendlyError(result.error.message));
+      setBusy(false);
+    } else if (signup) {
+      if (result.data.session) {
+        setInfo('Account created! Redirecting…');
+      } else {
+        setInfo('Account created. You can now sign in.');
+        setSignupMode(false);
+        setBusy(false);
+      }
+    }
+  };
 
   const sendReset = async () => {
     setBusy(true); setError(''); setInfo('');
@@ -41,73 +104,33 @@ export default function LoginPage() {
     if (resetError) {
       setError(friendlyError(resetError.message));
     } else {
-      setResetSent(true);
       setInfo(`Password reset link sent to ${email.trim()}. Check your inbox (and spam folder).`);
     }
     setBusy(false);
   };
 
-  useEffect(() => {
-    if (loading || !user) return;
-    if (profile && ['admin', 'owner'].includes(profile.role) && profile.status === 'active') {
-      window.location.replace('/admin');
-    } else if (profile) {
-      window.location.replace('/account');
-    }
-  }, [loading, user, profile]);
-
-  const oauth = async (provider: 'google' | 'facebook') => {
-    setBusy(true); setError(''); setInfo('');
-    const { error: authError } = await supabase.auth.signInWithOAuth({
-      provider,
-      options: { redirectTo: `${window.location.origin}/login` },
-    });
-    if (authError) { setError(friendlyError(authError.message)); setBusy(false); }
-  };
-
-  const emailAuth = async (signup: boolean) => {
-    setBusy(true); setError(''); setInfo('');
-    if (signup && password !== confirmPassword) {
-      setError('Passwords do not match.');
-      setBusy(false);
-      return;
-    }
-    const result = signup
-      ? await supabase.auth.signUp({ email, password })
-      : await supabase.auth.signInWithPassword({ email, password });
-    if (result.error) {
-      setError(friendlyError(result.error.message));
-    } else if (signup) {
-      if (result.data.session) {
-        setInfo('Account created! Redirecting…');
-      } else {
-        setInfo('Account created. You can now sign in.');
-        setSignupMode(false);
-        setBusy(false);
-      }
-    }
-    if (result.error) setBusy(false);
-  };
-
   return (
     <main className="min-h-screen bg-[#fff8ed] flex items-center justify-center px-4 py-10 text-stone-900">
       <div className="w-full max-w-md">
-        <a href="/hours" className="text-orange-700 font-semibold">← View temple hours</a>
+        <a href="/" className="text-orange-700 font-semibold">← Back to the temple website</a>
         <div className="mt-5 rounded-3xl bg-white p-7 shadow-xl shadow-orange-900/10 border border-orange-100">
           <div>
             <p className="text-xs uppercase tracking-[.2em] text-orange-600">Temple management</p>
-            <h1 className="text-2xl font-bold">{signupMode ? 'Create your account' : 'Welcome back'}</h1>
+            <h1 className="mt-2 text-2xl font-bold">Admin Panel sign in</h1>
           </div>
-          <p className="mt-5 text-sm text-stone-600">
-            {signupMode
-              ? 'Enter your email and choose a password to create your account.'
-              : forgotMode
-                ? 'Enter your email and we will send you a password reset link.'
-                : 'Sign in to manage temple hours, special days, users, and staff notifications.'}
+          <p className="mt-3 text-sm text-stone-600">
+            Sign in with a Google account that the Owner has authorized. The public website does not require any login.
           </p>
 
+          {denied && (
+            <div className="mt-4 flex items-start gap-2.5 rounded-2xl border border-red-200 bg-red-50 p-4">
+              <ShieldAlert size={18} className="mt-0.5 shrink-0 text-red-600" />
+              <p className="text-sm font-semibold text-red-700">{ACCESS_DENIED_MESSAGE}</p>
+            </div>
+          )}
+
           {forgotMode ? (
-            <form onSubmit={(e) => { e.preventDefault(); void sendReset(); }} className="grid gap-3">
+            <form onSubmit={(e) => { e.preventDefault(); void sendReset(); }} className="mt-6 grid gap-3">
               <label className="text-sm font-semibold">Email
                 <input
                   required
@@ -127,129 +150,109 @@ export default function LoginPage() {
               <button
                 type="button"
                 disabled={busy}
-                onClick={() => { setForgotMode(false); setError(''); setInfo(''); setResetSent(false); }}
+                onClick={() => { setForgotMode(false); setError(''); setInfo(''); }}
                 className="text-sm font-semibold text-orange-700"
               >
                 Back to sign in
               </button>
             </form>
           ) : (
-          <>
-          <div className="mt-6 grid gap-3">
-            <button disabled={busy} onClick={() => void oauth('google')} className="h-12 rounded-xl bg-stone-900 text-white font-semibold flex items-center justify-center gap-2 disabled:opacity-60">
-              <Shield size={18} /> Continue with Google
-            </button>
-            <button disabled={busy} onClick={() => void oauth('facebook')} className="h-12 rounded-xl bg-[#1877f2] text-white font-semibold flex items-center justify-center gap-2 disabled:opacity-60">
-              <Facebook size={18} /> Continue with Facebook
-            </button>
-          </div>
+            <>
+              <button disabled={busy} onClick={() => void oauth('google')} className="mt-6 h-12 w-full rounded-xl bg-stone-900 text-white font-semibold flex items-center justify-center gap-2 disabled:opacity-60">
+                <Shield size={18} /> Continue with Google
+              </button>
 
-          <div className="my-6 flex items-center gap-3 text-xs text-stone-400">
-            <span className="h-px flex-1 bg-stone-200" /> OR EMAIL <span className="h-px flex-1 bg-stone-200" />
-          </div>
-
-          <form
-            onSubmit={(e) => { e.preventDefault(); void emailAuth(signupMode); }}
-            className="grid gap-3"
-          >
-            <label className="text-sm font-semibold">Email
-              <input
-                required
-                type="email"
-                value={email}
-                onChange={(e) => setEmail(e.target.value)}
-                className="mt-1 w-full rounded-xl border border-stone-200 px-4 py-3 font-normal outline-none focus:border-orange-500"
-                placeholder="you@example.com"
-              />
-            </label>
-
-            <label className="text-sm font-semibold">Password
-              <div className="relative">
-                <input
-                  required
-                  minLength={6}
-                  type={showPassword ? 'text' : 'password'}
-                  value={password}
-                  onChange={(e) => setPassword(e.target.value)}
-                  className="mt-1 w-full rounded-xl border border-stone-200 px-4 py-3 pr-12 font-normal outline-none focus:border-orange-500"
-                  placeholder="At least 6 characters"
-                />
-                <button type="button" onClick={() => setShowPassword(!showPassword)} className="absolute right-3 top-3 text-stone-400">
-                  {showPassword ? <EyeOff size={19} /> : <Eye size={19} />}
-                </button>
+              <div className="my-5 flex items-center gap-3 text-xs text-stone-400">
+                <span className="h-px flex-1 bg-stone-200" /> OR EMAIL <span className="h-px flex-1 bg-stone-200" />
               </div>
-            </label>
 
-            {signupMode && (
-              <label className="text-sm font-semibold">Confirm password
-                <div className="relative">
+              <form onSubmit={(e) => { e.preventDefault(); void emailAuth(signupMode); }} className="grid gap-3">
+                <label className="text-sm font-semibold">Email
                   <input
                     required
-                    minLength={6}
-                    type={showConfirm ? 'text' : 'password'}
-                    value={confirmPassword}
-                    onChange={(e) => setConfirmPassword(e.target.value)}
-                    className="mt-1 w-full rounded-xl border border-stone-200 px-4 py-3 pr-12 font-normal outline-none focus:border-orange-500"
-                    placeholder="Re-enter your password"
+                    type="email"
+                    value={email}
+                    onChange={(e) => setEmail(e.target.value)}
+                    className="mt-1 w-full rounded-xl border border-stone-200 px-4 py-3 font-normal outline-none focus:border-orange-500"
+                    placeholder="you@example.com"
                   />
-                  <button type="button" onClick={() => setShowConfirm(!showConfirm)} className="absolute right-3 top-3 text-stone-400">
-                    {showConfirm ? <EyeOff size={19} /> : <Eye size={19} />}
+                </label>
+
+                <label className="text-sm font-semibold">Password
+                  <div className="relative">
+                    <input
+                      required
+                      minLength={6}
+                      type={showPassword ? 'text' : 'password'}
+                      value={password}
+                      onChange={(e) => setPassword(e.target.value)}
+                      className="mt-1 w-full rounded-xl border border-stone-200 px-4 py-3 pr-12 font-normal outline-none focus:border-orange-500"
+                      placeholder="At least 6 characters"
+                    />
+                    <button type="button" onClick={() => setShowPassword(!showPassword)} className="absolute right-3 top-3 text-stone-400">
+                      {showPassword ? <EyeOff size={19} /> : <Eye size={19} />}
+                    </button>
+                  </div>
+                </label>
+
+                {signupMode && (
+                  <label className="text-sm font-semibold">Confirm password
+                    <div className="relative">
+                      <input
+                        required
+                        minLength={6}
+                        type={showConfirm ? 'text' : 'password'}
+                        value={confirmPassword}
+                        onChange={(e) => setConfirmPassword(e.target.value)}
+                        className="mt-1 w-full rounded-xl border border-stone-200 px-4 py-3 pr-12 font-normal outline-none focus:border-orange-500"
+                        placeholder="Re-enter your password"
+                      />
+                      <button type="button" onClick={() => setShowConfirm(!showConfirm)} className="absolute right-3 top-3 text-stone-400">
+                        {showConfirm ? <EyeOff size={19} /> : <Eye size={19} />}
+                      </button>
+                    </div>
+                  </label>
+                )}
+
+                {error && <p className="rounded-xl bg-red-50 px-3 py-2 text-sm text-red-700">{error}</p>}
+                {info && <p className="rounded-xl bg-emerald-50 px-3 py-2 text-sm text-emerald-700">{info}</p>}
+
+                <button disabled={busy} className="h-12 rounded-xl bg-orange-600 text-white font-bold flex items-center justify-center gap-2 disabled:opacity-60">
+                  {busy ? <LoaderCircle size={17} className="animate-spin" /> : <LogIn size={17} />}
+                  {signupMode ? 'Create account' : 'Sign in'}
+                </button>
+
+                <div className="flex items-center justify-between">
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={() => {
+                      setSignupMode(!signupMode);
+                      setError('');
+                      setInfo('');
+                      setConfirmPassword('');
+                    }}
+                    className="text-sm font-semibold text-orange-700"
+                  >
+                    {signupMode ? 'Already have an account? Sign in' : 'New here? Create an account'}
+                  </button>
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={() => { setForgotMode(true); setError(''); setInfo(''); }}
+                    className="text-sm font-semibold text-stone-500 underline"
+                  >
+                    Forgot password?
                   </button>
                 </div>
-              </label>
-            )}
-
-            {error && <p className="rounded-xl bg-red-50 px-3 py-2 text-sm text-red-700">{error}</p>}
-            {info && <p className="rounded-xl bg-emerald-50 px-3 py-2 text-sm text-emerald-700">{info}</p>}
-
-            <button disabled={busy} className="h-12 rounded-xl bg-orange-600 text-white font-bold flex items-center justify-center gap-2 disabled:opacity-60">
-              {busy
-                ? <LoaderCircle size={17} className="animate-spin" />
-                : <LogIn size={17} />}
-              {signupMode ? 'Create account' : 'Sign in'}
-            </button>
-
-            <button
-              type="button"
-              disabled={busy}
-              onClick={() => {
-                setSignupMode(!signupMode);
-                setError('');
-                setInfo('');
-                setConfirmPassword('');
-              }}
-              className="text-sm font-semibold text-orange-700"
-            >
-              {signupMode ? 'Already have an account? Sign in' : 'New here? Create an account'}
-            </button>
-
-            <button
-              type="button"
-              disabled={busy}
-              onClick={() => { setForgotMode(true); setError(''); setInfo(''); setResetSent(false); }}
-              className="text-sm font-semibold text-stone-500 underline"
-            >
-              Forgot password?
-            </button>
-          </form>
-          </>
+              </form>
+            </>
           )}
 
-          <details className="mt-6 rounded-2xl border border-orange-100 bg-orange-50/60 p-4 text-sm">
-            <summary className="cursor-pointer font-bold text-orange-800">Owner check — verify your admin access</summary>
-            <ol className="mt-3 grid gap-2 text-stone-700 list-decimal list-inside">
-              <li>Sign in above with <b>adhikarygamingyt@gmail.com</b>.</li>
-              <li>You should be redirected to <b>/admin</b> automatically within a second or two.</li>
-              <li>The dashboard header must show the badge <b>OWNER</b> next to your name.</li>
-              <li>The left menu must list: Overview, Users, Admins, Content, FAQs, Social media, Settings.</li>
-              <li>Open <b>Admins</b> — as owner you can create new admin accounts there.</li>
-              <li>Open <b>Social media</b> — you should see the followers dashboard and the API connections section where keys are saved.</li>
-              <li>To confirm anytime, visit <a className="font-bold text-orange-700 underline" href="/admin">/admin</a> directly while signed in.</li>
-            </ol>
-            <p className="mt-3 text-xs text-stone-500">
-              If you are redirected back here or see no OWNER badge, sign out fully and sign in again — the access check refreshes on sign-in.
-            </p>
-          </details>
+          <p className="mt-6 border-t border-stone-100 pt-4 text-xs leading-relaxed text-stone-500">
+            Only Google accounts authorized by the Owner can open the Admin Panel. If you see an access-denied message,
+            ask the website Owner to add your Gmail address in Admin Panel → Manage Admins.
+          </p>
         </div>
       </div>
     </main>

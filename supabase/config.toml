@@ -6,3 +6,6 @@ verify_jwt = true
 
 [functions.chat-ai]
 verify_jwt = false
+
+[functions.admin-auth]
+verify_jwt = true

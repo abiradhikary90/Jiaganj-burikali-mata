@@ -1,18 +1,19 @@
 import { useEffect, useMemo, useState } from 'react';
-import { BarChart3, Camera, Check, Edit3, FileText, Instagram, KeyRound, LayoutDashboard, LogOut, Menu, Plus, Save, Search, Shield, Trash2, User, Users, X, LoaderCircle, Eye, EyeOff } from 'lucide-react';
+import { BarChart3, Camera, Check, Edit3, FileText, Instagram, KeyRound, LayoutDashboard, LogOut, Menu, Plus, Save, Search, Shield, Trash2, User, UserCog, Users, X, LoaderCircle, Eye, EyeOff } from 'lucide-react';
 import { supabase } from '@/lib/supabase';
 import { useAuth, type Profile, type UserRole } from '@/context/AuthContext';
 import { ADMIN_EMAILS, shrinkImage } from '@/lib/constants';
 import { maskEmail, relativeTime } from '@/lib/userUtils';
 import { SocialStatsPanel } from '@/components/SocialStatsPanel';
 import { ChatbotPanel } from '@/components/ChatbotPanel';
+import { ManageAdminsPanel } from '@/components/ManageAdminsPanel';
 import { Toast } from '@/hooks/useToast';
 
 type AdminRecord = { id: string; profile_id: string; role: 'admin' | 'owner'; created_at: string; profile?: Profile };
 type LoginRecord = { id: string; user_id: string; logged_in_at: string; device_type: string; browser: string; os: string; location: string; ip: string };
 type Section = { id?: string; title: string; slug: string; content: string; display_order: number; is_published: boolean };
 type Faq = { id?: string; question: string; answer: string; active: boolean };
-type Tab = 'overview' | 'users' | 'admins' | 'content' | 'faq' | 'social' | 'chatbot' | 'settings';
+type Tab = 'overview' | 'users' | 'admins' | 'accounts' | 'content' | 'faq' | 'social' | 'chatbot' | 'settings';
 
 export default function AdminPage() {
   const { user, profile, signOut, refreshProfile } = useAuth();
@@ -64,6 +65,7 @@ export default function AdminPage() {
     ['overview', 'Overview', LayoutDashboard],
     ['users', 'Users', Users],
     ...(canManageAdmins ? [['admins', 'Admins', Shield] as const] : []),
+    ['accounts', 'Manage Admins', UserCog],
     ['content', 'Content', FileText],
     ['faq', 'HELPER FAQs', BarChart3],
     ['social', 'Social media', Instagram],
@@ -105,6 +107,7 @@ export default function AdminPage() {
             {tab === 'overview' && <Overview users={users} sections={sections} faqs={faqs} history={history} />}
             {tab === 'users' && <UsersPanel users={filteredUsers} history={history} query={query} setQuery={setQuery} />}
             {tab === 'admins' && canManageAdmins && <AdminsPanel admins={admins} onSaved={() => { void load(); }} notify={notify} />}
+            {tab === 'accounts' && <ManageAdminsPanel notify={notify} />}
             {tab === 'content' && <ContentPanel sections={sections} setSections={setSections} userId={user?.id || ''} notify={notify} />}
             {tab === 'faq' && <FaqPanel faqs={faqs} setFaqs={setFaqs} userId={user?.id || ''} notify={notify} />}
             {tab === 'social' && <SocialStatsPanel notify={notify} />}

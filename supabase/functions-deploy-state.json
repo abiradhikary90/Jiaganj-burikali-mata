@@ -1,6 +1,10 @@
 {
   "projectId": "71872601",
   "functions": {
+    "chat-ai": {
+      "hasChanged": false,
+      "hash": "345ed8fb6ccd6eddbe5e137db477c268bf6e7ea3909826676107dce06ee33312"
+    },
     "create-admin": {
       "hasChanged": false,
       "hash": "7e4c043f877c948a9dcce07ce88b64813640e73fffef37af470904374d5f5693"
@@ -9,9 +13,9 @@
       "hasChanged": false,
       "hash": "5da35cc09884399372a5b35bbe33c29086a97ecabae4d2194d86f70fd948e9b5"
     },
-    "chat-ai": {
+    "admin-auth": {
       "hasChanged": false,
-      "hash": "345ed8fb6ccd6eddbe5e137db477c268bf6e7ea3909826676107dce06ee33312"
+      "hash": "83949a1242ce3fc032dcf772bf69cd8c649c918e4f7f1b677da9fdda004c1afe"
     }
   }
 }
