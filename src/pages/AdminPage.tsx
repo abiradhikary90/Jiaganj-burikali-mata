@@ -5,13 +5,14 @@ import { useAuth, type Profile, type UserRole } from '@/context/AuthContext';
 import { ADMIN_EMAILS, shrinkImage } from '@/lib/constants';
 import { maskEmail, relativeTime } from '@/lib/userUtils';
 import { SocialStatsPanel } from '@/components/SocialStatsPanel';
+import { ChatbotPanel } from '@/components/ChatbotPanel';
 import { Toast } from '@/hooks/useToast';
 
 type AdminRecord = { id: string; profile_id: string; role: 'admin' | 'owner'; created_at: string; profile?: Profile };
 type LoginRecord = { id: string; user_id: string; logged_in_at: string; device_type: string; browser: string; os: string; location: string; ip: string };
 type Section = { id?: string; title: string; slug: string; content: string; display_order: number; is_published: boolean };
 type Faq = { id?: string; question: string; answer: string; active: boolean };
-type Tab = 'overview' | 'users' | 'admins' | 'content' | 'faq' | 'social' | 'settings';
+type Tab = 'overview' | 'users' | 'admins' | 'content' | 'faq' | 'social' | 'chatbot' | 'settings';
 
 export default function AdminPage() {
   const { user, profile, signOut, refreshProfile } = useAuth();
@@ -66,6 +67,7 @@ export default function AdminPage() {
     ['content', 'Content', FileText],
     ['faq', 'HELPER FAQs', BarChart3],
     ['social', 'Social media', Instagram],
+    ['chatbot', 'Chatbot', Bot],
     ['settings', 'Settings', User],
   ] as const;
 
@@ -106,6 +108,7 @@ export default function AdminPage() {
             {tab === 'content' && <ContentPanel sections={sections} setSections={setSections} userId={user?.id || ''} notify={notify} />}
             {tab === 'faq' && <FaqPanel faqs={faqs} setFaqs={setFaqs} userId={user?.id || ''} notify={notify} />}
             {tab === 'social' && <SocialStatsPanel notify={notify} />}
+            {tab === 'chatbot' && <ChatbotPanel notify={notify} />}
             {tab === 'settings' && <SettingsPanel profile={profile} user={user} notify={notify} onProfileUpdated={() => void refreshProfile()} />}
           </div>
         </main>

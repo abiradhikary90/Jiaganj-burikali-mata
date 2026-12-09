@@ -1,236 +1,83 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Bot, ChevronDown, MessageCircle, Send, X } from 'lucide-react';
+import { Bot, ChevronDown, ImagePlus, MessageCircle, Send, X, XCircle, Phone, Mail } from 'lucide-react';
 import { supabase } from '@/lib/supabase';
 import { useSiteData } from '@/hooks/useSiteData';
 
 type Faq = { question: string; answer: string };
-type Message = { from: 'helper' | 'visitor'; text: string };
+type Message = { from: 'helper' | 'visitor'; text: string; image?: string; fallback?: boolean };
+type ChatSettings = {
+  enabled: boolean;
+  bot_name: string;
+  welcome_message: string;
+  accent_color: string;
+  allow_images: boolean;
+  contact_email: string;
+  contact_phone: string;
+};
 
-/* ── built-in knowledge base ───────────────────────────── */
-const KNOWLEDGE: { keys: string[]; answer: (ctx: KnowledgeCtx) => string }[] = [
-  {
-    keys: ['hour', 'time', 'open', 'close', 'timing', 'when', 'সময়', 'খোলা', 'বন্ধ'],
-    answer: (c) =>
-      `The temple is open every day from ${c.open} to ${c.close}. Morning aarti is at 6:00 AM and evening aarti at 6:30 PM. Special timings apply on Amavasya and Kali Puja nights.`,
-  },
-  {
-    keys: ['address', 'location', 'where', 'find', 'place', 'jiaganj', 'জিয়াগঞ্জ', 'ঠিকানা'],
-    answer: (c) =>
-      `The temple is in Jiaganj, Murshidabad, West Bengal — PIN 742123. Town centre is near 24.23° N, 88.27° E on the Bhagirathi river. ${c.address}`,
-  },
-  {
-    keys: ['direction', 'how to reach', 'train', 'bus', 'road', 'get here', 'travel'],
-    answer: () =>
-      'Jiaganj has its own railway station. By road it is connected to Lalbagh, Berhampore, Lalgola and Bhagabangola. You can open Google Maps directions from the Visit section on this page.',
-  },
-  {
-    keys: ['map', 'google map', 'navigate', 'gps'],
-    answer: () =>
-      'There is an interactive map in the Visit section of the homepage. Tap "Open in Google Maps" or "Get directions" to navigate with your phone.',
-  },
-  {
-    keys: ['kali puja', 'kalipuja', 'puja date', 'festival', 'kali pojo', 'কালী পূজা', 'উৎসব'],
-    answer: () =>
-      'Kali Puja 2026 falls on Sunday, 8 November 2026. The main worship (Nishita Kaal) is performed at midnight — the same night as Diwali. A live countdown is shown on the homepage.',
-  },
-  {
-    keys: ['amavasya', 'new moon', 'অমাবস্যা'],
-    answer: (c) =>
-      c.amavasyaDate
-        ? `The next Amavasya puja is on ${c.amavasyaDate}${c.amavasyaTime ? ` starting at ${c.amavasyaTime}` : ''}. Come with flowers and offerings — our priests will conduct the puja. Everyone is welcome.`
-        : 'Amavasya puja is held on every new-moon day. The upcoming date is shown on the homepage when available.',
-  },
-  {
-    keys: ['aarti', 'আরতি', 'prayer', 'worship', 'পূজা'],
-    answer: () =>
-      'Morning aarti is at 6:00 AM and evening aarti at 6:30 PM every day. Special pujas are conducted on Amavasya and Kali Puja with additional timings — check the temple notice on the homepage.',
-  },
-  {
-    keys: ['priest', 'purohit', 'পুরোহিত', 'main priest', 'assistant'],
-    answer: (c) =>
-      `Our main priest is ${c.priest}. The assistant priest is ${c.assistant}.`,
-  },
-  {
-    keys: ['photo', 'gallery', 'picture', 'image', 'ছবি'],
-    answer: () =>
-      'The Gallery section on the homepage shows photos from the temple and our celebrations. Tap any photo to see it full size.',
-  },
-  {
-    keys: ['video', 'youtube', 'watch', 'ভিডিও'],
-    answer: () =>
-      'The Videos section on the homepage has recordings of aarti, processions and celebrations. You can also find us on YouTube — the link is in the Connect section.',
-  },
-  {
-    keys: ['facebook', 'instagram', 'social', 'follow', 'page'],
-    answer: (c) =>
-      `Follow us on social media! ${c.facebook ? `Facebook: ${c.facebook}  ` : ''}${c.instagram ? `Instagram: ${c.instagram}  ` : ''}${c.youtube ? `YouTube: ${c.youtube}` : ''}`.trim() ||
-      'Our social media links are in the Connect section at the bottom of the homepage.',
-  },
-  {
-    keys: ['whatsapp', 'telegram', 'group', 'message'],
-    answer: (c) =>
-      c.whatsapp || c.telegram
-        ? `${c.whatsapp ? `WhatsApp: ${c.whatsapp}  ` : ''}${c.telegram ? `Telegram: ${c.telegram}` : ''}`.trim()
-        : 'WhatsApp and Telegram links are not yet listed. Please email the committee or check the Connect section for updated contact details.',
-  },
-  {
-    keys: ['email', 'contact', 'write', 'committee', 'booking', 'donation', 'যোগাযোগ', 'ইমেইল'],
-    answer: (c) =>
-      `You can email the temple committee at ${c.email}. Use the feedback form on the homepage or the "Write to the committee" section for puja bookings, donations, volunteering, and general questions.`,
-  },
-  {
-    keys: ['phone', 'call', 'number', 'ফোন'],
-    answer: (c) =>
-      c.phone
-        ? `You can call or WhatsApp the temple committee at ${c.phone}.`
-        : 'A phone number is not currently listed. Please email the committee — the address is in the Connect section.',
-  },
-  {
-    keys: ['feedback', 'suggestion', 'opinion', 'মতামত'],
-    answer: () =>
-      'There is a Feedback / মতামত form at the bottom of the homepage. Fill it in and the committee will receive your message.',
-  },
-  {
-    keys: ['about', 'history', 'story', 'পরিচয়', 'ইতিহাস', 'buri kali', 'বুড়ি কালী'],
-    answer: () =>
-      'Shri Shri Buri Kali Mata is the beloved Mother of Jiaganj, worshipped by generations of devotees in Murshidabad. Families gather to offer flowers, light lamps and join the aarti. The whole town unites on Kali Puja night. Read the full story in the "About the Mother" section on the homepage.',
-  },
-  {
-    keys: ['near', 'nearby', 'attraction', 'tourist', 'jain', 'baranagar', 'kiriteswari', 'baluchari'],
-    answer: () =>
-      'Nearby attractions include the Jain temples of Jiaganj, Baranagar terracotta temples, Kiriteswari Kali shrine, and Baluchari silk-weaving — all featured in the Visit section.',
-  },
-  {
-    keys: ['notice', 'announcement', 'update', 'news', 'বিজ্ঞপ্তি'],
-    answer: () =>
-      'Temple notices and announcements appear in the orange bar at the very top of the homepage and in the Social Updates section.',
-  },
-  {
-    keys: ['donation', 'donate', 'contribute', 'দান'],
-    answer: (c) =>
-      `The temple committee accepts donations. Email them at ${c.email} for details on how to contribute.`,
-  },
-  {
-    keys: ['volunteer', 'help', 'join', 'seva', 'সেবা'],
-    answer: (c) =>
-      `You are welcome to volunteer for temple activities and pujas. Write to the committee at ${c.email} to express your interest.`,
-  },
-  {
-    keys: ['mantra', 'মন্ত্র', 'beej', 'বীজ'],
-    answer: () =>
-      'The Kali Beej Mantra is: ওঁ ক্রীং কালিকায়ৈ নমঃ (Om Krim Kalikayai Namah). You can tap the diyas on the About section to light a virtual lamp for the Mother.',
-  },
-  {
-    keys: ['diya', 'lamp', 'light', 'দিয়া', 'প্রদীপ'],
-    answer: () =>
-      'You can light a virtual diya (lamp) for Ma Buri Kali right on the homepage — tap the flames in the "About the Mother" section!',
-  },
-  {
-    keys: ['admin', 'login', 'sign in', 'dashboard', 'manage'],
-    answer: () =>
-      'The admin area is for temple committee members and administrators only. Access is controlled by the committee. Please contact an administrator if you need access.',
-  },
-  {
-    keys: ['register', 'account', 'sign up', 'নিবন্ধন'],
-    answer: () =>
-      'User accounts are for temple staff and administrators. For general devotee enquiries, use the Contact / Feedback form on the homepage.',
-  },
-];
-
-/* ── context types ──────────────────────────────────────── */
-interface KnowledgeCtx {
-  open: string;
-  close: string;
-  address: string;
-  email: string;
-  phone: string;
-  priest: string;
-  assistant: string;
-  amavasyaDate: string;
-  amavasyaTime: string;
-  facebook: string;
-  instagram: string;
-  youtube: string;
-  whatsapp: string;
-  telegram: string;
-}
-
-function buildCtx(config: ReturnType<typeof useSiteData>['config']): KnowledgeCtx {
-  return {
-    open: config.templeHours.open,
-    close: config.templeHours.close,
-    address: config.address,
-    email: config.email,
-    phone: config.phone,
-    priest: config.priest,
-    assistant: config.assistant,
-    amavasyaDate: config.amavasya.date
-      ? new Date(config.amavasya.date + 'T12:00:00+05:30').toLocaleDateString('en-IN', {
-          weekday: 'long',
-          day: 'numeric',
-          month: 'long',
-          year: 'numeric',
-          timeZone: 'Asia/Kolkata',
-        })
-      : '',
-    amavasyaTime: config.amavasya.time,
-    facebook: config.social.facebook,
-    instagram: config.social.instagram,
-    youtube: config.social.youtube,
-    whatsapp: config.social.whatsapp,
-    telegram: config.social.telegram,
-  };
-}
-
-function resolveAnswer(query: string, faqs: Faq[], ctx: KnowledgeCtx): string {
-  const q = query.toLowerCase();
-
-  // 1. FAQ entries from database (exact / substring match)
-  const faqMatch = faqs.find((f) => q.includes(f.question.toLowerCase().slice(0, 15)));
-  if (faqMatch) return faqMatch.answer;
-
-  // 2. Knowledge base (keyword scoring)
-  let bestScore = 0;
-  let bestAnswer = '';
-  for (const entry of KNOWLEDGE) {
-    const score = entry.keys.reduce((s, k) => s + (q.includes(k.toLowerCase()) ? 1 : 0), 0);
-    if (score > bestScore) {
-      bestScore = score;
-      bestAnswer = entry.answer(ctx);
-    }
-  }
-  if (bestScore > 0) return bestAnswer;
-
-  // 3. Fallback
-  return `I can answer questions about the temple's hours, location, puja dates, priests, gallery, videos, social media, contact details, and more. Try asking "What are the temple hours?" or "How do I reach the temple?"`;
-}
-
-/* ── quick-suggestion topics ────────────────────────────── */
 const QUICK_SUGGESTIONS = [
   'Temple hours',
   'How to reach the temple',
   'Kali Puja 2026 date',
   'Contact the committee',
-  'Nearby attractions',
+  'মন্দির কোথায় অবস্থিত?',
 ];
 
-/* ── component ──────────────────────────────────────────── */
+async function shrinkImage(file: File, max = 1024, quality = 0.8): Promise<string> {
+  if (!file.type.startsWith('image/')) throw new Error('not an image');
+  const dataUrl = await new Promise<string>((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(String(reader.result));
+    reader.onerror = () => reject(new Error('read failed'));
+    reader.readAsDataURL(file);
+  });
+  const img = document.createElement('img');
+  await new Promise<void>((resolve, reject) => {
+    img.onload = () => resolve();
+    img.onerror = () => reject(new Error('decode failed'));
+    img.src = dataUrl;
+  });
+  const scale = Math.min(1, max / Math.max(img.width, img.height));
+  const canvas = document.createElement('canvas');
+  canvas.width = Math.max(1, Math.round(img.width * scale));
+  canvas.height = Math.max(1, Math.round(img.height * scale));
+  canvas.getContext('2d')?.drawImage(img, 0, 0, canvas.width, canvas.height);
+  return canvas.toDataURL('image/jpeg', quality);
+}
+
+function sessionId(): string {
+  let id = sessionStorage.getItem('bkchat_session');
+  if (!id) {
+    id = `s-${Math.random().toString(36).slice(2)}-${Date.now()}`;
+    sessionStorage.setItem('bkchat_session', id);
+  }
+  return id;
+}
+
 export function HelperWidget() {
   const { config } = useSiteData();
+  const [settings, setSettings] = useState<ChatSettings | null>(null);
   const [open, setOpen] = useState(false);
   const [faqs, setFaqs] = useState<Faq[]>([]);
-  const [messages, setMessages] = useState<Message[]>([
-    {
-      from: 'helper',
-      text: 'Namaste! I am HELPER — I can answer your questions about Shri Shri Buri Kali Mata temple: hours, location, puja dates, contact, gallery, and more. How can I assist you?',
-    },
-  ]);
+  const [messages, setMessages] = useState<Message[]>([]);
   const [input, setInput] = useState('');
+  const [pendingImage, setPendingImage] = useState<{ file: File; preview: string } | null>(null);
   const [typing, setTyping] = useState(false);
+  const [sendError, setSendError] = useState('');
   const [suggestionsOpen, setSuggestionsOpen] = useState(true);
   const bottomRef = useRef<HTMLDivElement>(null);
+  const fileRef = useRef<HTMLInputElement>(null);
+  const cameraRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
+    supabase
+      .from('chatbot_settings')
+      .select('enabled, bot_name, welcome_message, accent_color, allow_images, contact_email, contact_phone')
+      .eq('id', 1)
+      .maybeSingle()
+      .then(({ data }) => {
+        if (data) setSettings(data as unknown as ChatSettings);
+      });
     supabase
       .from('faq_entries')
       .select('question, answer')
@@ -241,33 +88,88 @@ export function HelperWidget() {
       });
   }, []);
 
+  const welcome = useMemo<Message>(() => ({
+    from: 'helper',
+    text: settings?.welcome_message?.trim()
+      ? settings.welcome_message
+      : 'Namaste! I am HELPER — I can answer your questions about Shri Shri Buri Kali Mata temple: hours, location, puja dates, contact, gallery, and more. How can I assist you?',
+  }), [settings?.welcome_message]);
+
   useEffect(() => {
     if (open) bottomRef.current?.scrollIntoView({ behavior: 'smooth' });
-  }, [messages, open]);
+  }, [messages, typing, open]);
 
-  const ctx = useMemo(() => buildCtx(config), [config]);
+  const accent = settings?.accent_color || '#ea580c';
 
-  const ask = (text: string) => {
+  const pickImage = (file: File | undefined) => {
+    if (!file) return;
+    void (async () => {
+      try {
+        const preview = await shrinkImage(file);
+        setPendingImage({ file, preview });
+        setSendError('');
+      } catch {
+        setSendError('That file could not be read as an image.');
+      }
+    })();
+  };
+
+  const ask = async (text: string) => {
     const trimmed = text.trim();
-    if (!trimmed) return;
-    setMessages((prev) => [...prev, { from: 'visitor', text: trimmed }]);
+    if ((!trimmed && !pendingImage) || typing) return;
+    let imagePreview: string | undefined;
+    let imageDataUrl: string | null = null;
+    if (pendingImage) {
+      imagePreview = pendingImage.preview;
+      imageDataUrl = pendingImage.preview;
+    }
+    const outgoing = trimmed || (pendingImage ? 'What is in this image?' : '');
+    setMessages((prev) => [...prev, { from: 'visitor', text: outgoing, image: imagePreview }]);
     setInput('');
+    setPendingImage(null);
     setSuggestionsOpen(false);
     setTyping(true);
-    window.setTimeout(() => {
-      const answer = resolveAnswer(trimmed, faqs, ctx);
-      setMessages((prev) => [...prev, { from: 'helper', text: answer }]);
+    setSendError('');
+
+    const history = messages.slice(-8).map((m) => ({ role: m.from, content: m.text }));
+
+    try {
+      const apiUrl = `${import.meta.env.VITE_SUPABASE_URL}/functions/v1/chat-ai`;
+      const response = await fetch(apiUrl, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          apikey: import.meta.env.VITE_SUPABASE_ANON_KEY,
+        },
+        body: JSON.stringify({
+          action: 'ask',
+          question: outgoing,
+          image: imageDataUrl,
+          history,
+          sessionId: sessionId(),
+        }),
+      });
+      const body = await response.json().catch(() => null);
+      if (!response.ok || !body?.reply) {
+        throw new Error(body?.error || 'The assistant is unavailable right now.');
+      }
+      setMessages((prev) => [...prev, { from: 'helper', text: String(body.reply), fallback: !!body.fallback }]);
+    } catch {
+      setSendError('Could not reach the assistant. Please try again in a moment.');
+    } finally {
       setTyping(false);
-    }, 600);
+    }
   };
+
+  if (settings && !settings.enabled) return null;
 
   return (
     <>
-      {/* Launcher button */}
       <button
-        aria-label="Open HELPER support chat"
+        aria-label="Open support chat"
         onClick={() => setOpen((o) => !o)}
-        className="fixed bottom-5 right-5 z-50 flex h-14 w-14 items-center justify-center rounded-full bg-orange-600 text-white shadow-xl transition hover:scale-105 active:scale-95"
+        className="fixed bottom-5 right-5 z-50 flex h-14 w-14 items-center justify-center rounded-full text-white shadow-xl transition hover:scale-105 active:scale-95"
+        style={{ backgroundColor: accent }}
       >
         {open ? <X size={22} /> : <Bot size={25} />}
         {!open && (
@@ -275,41 +177,56 @@ export function HelperWidget() {
         )}
       </button>
 
-      {/* Chat panel */}
       {open && (
         <section className="fixed bottom-24 right-5 z-50 flex w-[min(380px,calc(100vw-24px))] flex-col overflow-hidden rounded-3xl border border-orange-100 bg-white shadow-2xl shadow-orange-900/15">
-          {/* Header */}
-          <header className="flex items-center justify-between bg-orange-600 px-4 py-3 text-white">
+          <header className="flex items-center justify-between px-4 py-3 text-white" style={{ backgroundColor: accent }}>
             <div className="flex items-center gap-3">
               <div className="rounded-xl bg-white/20 p-2">
                 <MessageCircle size={17} />
               </div>
               <div>
-                <b className="block text-sm">HELPER</b>
-                <span className="text-xs text-orange-100">Temple knowledge bot · Online 24/7</span>
+                <b className="block text-sm">{settings?.bot_name || 'HELPER'}</b>
+                <span className="text-xs text-white/80">Temple knowledge bot · Online 24/7</span>
               </div>
             </div>
-            <button
-              onClick={() => setOpen(false)}
-              aria-label="Close chat"
-              className="rounded-lg p-1 hover:bg-white/10"
-            >
+            <button onClick={() => setOpen(false)} aria-label="Close chat" className="rounded-lg p-1 hover:bg-white/10">
               <X size={17} />
             </button>
           </header>
 
-          {/* Messages */}
-          <div className="flex max-h-72 flex-col gap-2.5 overflow-y-auto px-4 py-3">
-            {messages.map((msg, i) => (
+          <div className="flex max-h-80 flex-col gap-2.5 overflow-y-auto px-4 py-3">
+            {[welcome, ...messages].map((msg, i) => (
               <div
                 key={i}
                 className={`max-w-[88%] rounded-2xl px-3.5 py-2.5 text-sm leading-relaxed ${
-                  msg.from === 'helper'
-                    ? 'self-start bg-orange-50 text-stone-700'
-                    : 'self-end bg-stone-900 text-white'
+                  msg.from === 'helper' ? 'self-start bg-orange-50 text-stone-700' : 'self-end bg-stone-900 text-white'
                 }`}
               >
+                {msg.image && (
+                  <img src={msg.image} alt="Uploaded by visitor" className="mb-2 max-h-40 w-full rounded-xl object-cover" />
+                )}
                 {msg.text}
+                {msg.from === 'helper' && msg.fallback && (settings?.contact_email || settings?.contact_phone || config.email) && (
+                  <div className="mt-2.5 flex flex-wrap gap-2">
+                    {(settings?.contact_email || config.email) && (
+                      <a
+                        href={`mailto:${settings?.contact_email || config.email}`}
+                        className="inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-bold text-white"
+                        style={{ backgroundColor: accent }}
+                      >
+                        <Mail size={13} /> Contact administration
+                      </a>
+                    )}
+                    {settings?.contact_phone && (
+                      <a
+                        href={`tel:${settings.contact_phone}`}
+                        className="inline-flex items-center gap-1.5 rounded-full bg-stone-200 px-3 py-1.5 text-xs font-bold text-stone-700"
+                      >
+                        <Phone size={13} /> Call
+                      </a>
+                    )}
+                  </div>
+                )}
               </div>
             ))}
             {typing && (
@@ -322,24 +239,24 @@ export function HelperWidget() {
             <div ref={bottomRef} />
           </div>
 
-          {/* Quick suggestions */}
+          {sendError && (
+            <p className="mx-4 mb-2 rounded-xl bg-red-50 px-3 py-2 text-xs text-red-700">{sendError}</p>
+          )}
+
           <div className="border-t border-stone-100">
             <button
               onClick={() => setSuggestionsOpen((o) => !o)}
               className="flex w-full items-center justify-between px-4 py-2 text-xs font-semibold text-stone-400 hover:text-stone-600"
             >
               <span>Quick questions</span>
-              <ChevronDown
-                size={14}
-                className={`transition-transform ${suggestionsOpen ? 'rotate-180' : ''}`}
-              />
+              <ChevronDown size={14} className={`transition-transform ${suggestionsOpen ? 'rotate-180' : ''}`} />
             </button>
             {suggestionsOpen && (
               <div className="flex flex-wrap gap-1.5 px-4 pb-3">
                 {QUICK_SUGGESTIONS.map((s) => (
                   <button
                     key={s}
-                    onClick={() => ask(s)}
+                    onClick={() => void ask(s)}
                     className="rounded-full border border-orange-200 bg-orange-50 px-3 py-1.5 text-xs font-semibold text-orange-700 hover:bg-orange-100"
                   >
                     {s}
@@ -349,14 +266,65 @@ export function HelperWidget() {
             )}
           </div>
 
-          {/* Input */}
+          {pendingImage && (
+            <div className="mx-3 mb-1 flex items-center gap-2 rounded-xl bg-stone-50 p-2">
+              <img src={pendingImage.preview} alt="Pending upload" className="h-12 w-12 rounded-lg object-cover" />
+              <span className="min-w-0 flex-1 truncate text-xs text-stone-500">Image ready to send</span>
+              <button
+                type="button"
+                onClick={() => setPendingImage(null)}
+                className="rounded-lg p-1.5 text-red-500 hover:bg-red-50"
+                aria-label="Remove image"
+              >
+                <XCircle size={18} />
+              </button>
+            </div>
+          )}
+
           <form
             onSubmit={(e) => {
               e.preventDefault();
-              ask(input);
+              void ask(input);
             }}
-            className="flex gap-2 border-t border-stone-100 p-3"
+            className="flex items-center gap-2 border-t border-stone-100 p-3"
           >
+            {settings?.allow_images !== false && (
+              <>
+                <button
+                  type="button"
+                  onClick={() => fileRef.current?.click()}
+                  className="rounded-xl border border-stone-200 p-2.5 text-stone-500 hover:bg-stone-50"
+                  aria-label="Upload image"
+                  title="Upload an image"
+                >
+                  <ImagePlus size={16} />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => cameraRef.current?.click()}
+                  className="hidden rounded-xl border border-stone-200 p-2.5 text-stone-500 hover:bg-stone-50"
+                  aria-label="Take a photo"
+                  title="Take a photo"
+                >
+                  <ImagePlus size={16} />
+                </button>
+                <input
+                  ref={fileRef}
+                  type="file"
+                  accept="image/*"
+                  className="hidden"
+                  onChange={(e) => { pickImage(e.target.files?.[0]); e.target.value = ''; }}
+                />
+                <input
+                  ref={cameraRef}
+                  type="file"
+                  accept="image/*"
+                  capture="environment"
+                  className="hidden"
+                  onChange={(e) => { pickImage(e.target.files?.[0]); e.target.value = ''; }}
+                />
+              </>
+            )}
             <input
               value={input}
               onChange={(e) => setInput(e.target.value)}
@@ -365,7 +333,9 @@ export function HelperWidget() {
             />
             <button
               type="submit"
-              className="rounded-xl bg-orange-600 p-2.5 text-white hover:bg-orange-700"
+              disabled={typing}
+              className="rounded-xl p-2.5 text-white disabled:opacity-60"
+              style={{ backgroundColor: accent }}
               aria-label="Send"
             >
               <Send size={16} />

@@ -3,3 +3,6 @@ verify_jwt = true
 
 [functions.social-sync]
 verify_jwt = true
+
+[functions.chat-ai]
+verify_jwt = false

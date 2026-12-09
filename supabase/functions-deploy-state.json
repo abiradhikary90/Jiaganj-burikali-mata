@@ -8,6 +8,10 @@
     "social-sync": {
       "hasChanged": false,
       "hash": "5da35cc09884399372a5b35bbe33c29086a97ecabae4d2194d86f70fd948e9b5"
+    },
+    "chat-ai": {
+      "hasChanged": false,
+      "hash": "345ed8fb6ccd6eddbe5e137db477c268bf6e7ea3909826676107dce06ee33312"
     }
   }
 }
