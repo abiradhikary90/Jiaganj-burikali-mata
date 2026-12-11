@@ -9,10 +9,14 @@ import { HelperWidget } from '@/components/HelperWidget';
 import { useAuth } from '@/context/AuthContext';
 import { ADMIN_EMAILS } from '@/lib/constants';
 import { supabase } from '@/lib/supabase';
+import { useVisitTracking } from '@/hooks/useVisitTracking';
+import { supabase } from '@/lib/supabase';
 
 export default function Router() {
   const path = window.location.pathname;
   const { user, profile, loading } = useAuth();
+  const isPublicPage = !['/login', '/admin', '/account', '/dashboard'].some((p) => path.startsWith(p));
+  useVisitTracking(isPublicPage ? path : '');
   const protectedAdmin = path.startsWith('/admin');
   // Frontend check is a convenience only; the backend (admin-auth function
   // and database policies) is the authority.

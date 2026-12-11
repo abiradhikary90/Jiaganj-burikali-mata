@@ -122,30 +122,66 @@ export default function AdminPage() {
 }
 
 function Overview({ users, sections, faqs, history }: { users: Profile[]; sections: Section[]; faqs: Faq[]; history: LoginRecord[] }) {
+  const [visits, setVisits] = useState<{ total: number; today: number; week: number; month: number } | null>(null);
+  const [activity, setActivity] = useState<{ id: string; actor_email: string; action: string; detail: string | null; created_at: string }[]>([]);
+
+  useEffect(() => {
+    void (async () => {
+      const { data } = await supabase.from('site_visits').select('visited_at');
+      if (data) {
+        const now = Date.now();
+        const times = (data as { visited_at: string }[]).map((r) => new Date(r.visited_at).getTime());
+        setVisits({
+          total: times.length,
+          today: times.filter((t) => now - t < 86400000).length,
+          week: times.filter((t) => now - t < 7 * 86400000).length,
+          month: times.filter((t) => now - t < 30 * 86400000).length,
+        });
+      }
+      const { data: act } = await supabase.from('admin_activity').select('*').order('created_at', { ascending: false }).limit(10);
+      if (act) setActivity(act as { id: string; actor_email: string; action: string; detail: string | null; created_at: string }[]);
+    })();
+  }, []);
+
   return (
     <>
-      <PageTitle eyebrow="Platform overview" title="Good morning" description="A clear view of your community platform and recent activity." />
+      <PageTitle eyebrow="Platform overview" title="Good morning" description="A live view of your website traffic, content, and recent admin activity." />
       <div className="mt-8 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-        <Stat label="Registered users" value={users.length} icon={Users} />
-        <Stat label="Published sections" value={sections.filter((x) => x.is_published).length} icon={FileText} />
-        <Stat label="Active FAQs" value={faqs.filter((x) => x.active).length} icon={BarChart3} />
-        <Stat label="Sessions tracked" value={history.length} icon={Shield} />
+        <Stat label="Total visitors" value={visits?.total ?? 0} icon={Users} />
+        <Stat label="Visitors today" value={visits?.today ?? 0} icon={Eye} />
+        <Stat label="This week" value={visits?.week ?? 0} icon={BarChart3} />
+        <Stat label="This month" value={visits?.month ?? 0} icon={FileText} />
       </div>
-      <section className="mt-6 rounded-3xl border border-stone-200 bg-white p-6">
-        <h2 className="text-xl font-bold">Recent sign-ins</h2>
-        <div className="mt-5 grid gap-2">
-          {history.slice(0, 8).map((entry) => (
-            <div key={entry.id} className="flex flex-wrap items-center justify-between gap-3 rounded-2xl bg-stone-50 px-4 py-3 text-sm">
-              <div>
-                <b>{maskEmail(users.find((u) => u.id === entry.user_id)?.email || 'Unknown user')}</b>
-                <p className="text-stone-500">{entry.device_type} · {entry.browser} · {entry.os} · {entry.location}</p>
+      <div className="mt-6 grid gap-4 lg:grid-cols-2">
+        <section className="rounded-3xl border border-stone-200 bg-white p-6">
+          <h2 className="text-xl font-bold">Recent admin activity</h2>
+          <p className="mt-1 text-sm text-stone-500">The latest content changes made from this panel.</p>
+          <div className="mt-5 grid gap-2">
+            {activity.map((item) => (
+              <div key={item.id} className="rounded-2xl bg-stone-50 px-4 py-3 text-sm">
+                <b>{item.action}</b>
+                <p className="text-stone-500">{item.actor_email}{item.detail ? ` · ${item.detail}` : ''} · {relativeTime(item.created_at)}</p>
               </div>
-              <span className="text-stone-500">{relativeTime(entry.logged_in_at)}</span>
-            </div>
-          ))}
-          {history.length === 0 && <p className="text-sm text-stone-500">Login history will appear here after users sign in.</p>}
-        </div>
-      </section>
+            ))}
+            {activity.length === 0 && <p className="text-sm text-stone-500">Content changes will appear here as administrators edit the website.</p>}
+          </div>
+        </section>
+        <section className="rounded-3xl border border-stone-200 bg-white p-6">
+          <h2 className="text-xl font-bold">Recent sign-ins</h2>
+          <div className="mt-5 grid gap-2">
+            {history.slice(0, 8).map((entry) => (
+              <div key={entry.id} className="flex flex-wrap items-center justify-between gap-3 rounded-2xl bg-stone-50 px-4 py-3 text-sm">
+                <div>
+                  <b>{maskEmail(users.find((u) => u.id === entry.user_id)?.email || 'Unknown user')}</b>
+                  <p className="text-stone-500">{entry.device_type} · {entry.browser} · {entry.os} · {entry.location}</p>
+                </div>
+                <span className="text-stone-500">{relativeTime(entry.logged_in_at)}</span>
+              </div>
+            ))}
+            {history.length === 0 && <p className="text-sm text-stone-500">Login history will appear here after users sign in.</p>}
+          </div>
+        </section>
+      </div>
     </>
   );
 }
